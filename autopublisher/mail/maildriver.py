@@ -1,4 +1,5 @@
 import logging
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,20 @@ from autopublisher.utils.spelling import spell_line
 
 log = logging.getLogger(__name__)
 
+FWD_TITLE_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:re\s*:\s*)*(?:fwd|fw|пересл)\s*:\s*)+",
+    re.IGNORECASE,
+)
+
+
+def _get_mail_preview_text(mail_metadata: dict[str, Any]) -> str:
+    body = str(mail_metadata.get("Body") or "")
+    raw_content_type = mail_metadata.get("BodyContentType")
+    content_type = raw_content_type if isinstance(raw_content_type, str) else None
+    if prepare.is_html_body(body, content_type=content_type):
+        return get_text_from_html(body)
+    return body
+
 
 class CurrentMail:
     def __init__(
@@ -28,7 +43,7 @@ class CurrentMail:
         self.mail_id: str = mail_id
         self.folder: Path = mail_folder
         self.metadata: dict[str, Any] = mail_metadata
-        self.text: str = get_text_from_html(mail_metadata["Body"])
+        self.text: str = _get_mail_preview_text(mail_metadata)
         self.about: str = get_mail_about(mail_metadata, self.text)
         self.attachments: list[str] = self.metadata["Attachments"]
         self.title: str | None = None
@@ -153,11 +168,10 @@ def get_text_for_news(mail: CurrentMail) -> tuple[str, list[str]]:
     # Решение: пока не меняем диалог, просто возьмем
     # заголовок из заголовка письма.
     title, sentences = prepare.prepare_text(text)
-    if not title:
-        title = mail.metadata["Subject"] or "Новость"
+    if not title.strip():
+        title = mail.metadata["Subject"] or ""
 
-    if "Fwd: " in title:
-        title = title.split("Fwd: ")[1]
+    title = FWD_TITLE_PREFIX_RE.sub("", title).strip() or "Новость"
 
     title = spell_line(title)
     try:
